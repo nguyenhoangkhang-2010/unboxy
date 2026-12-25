@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="extraction_channel">Tiến độ giải nén</string>
+    <string name="result_channel">Kết quả giải nén</string>
+</resources>

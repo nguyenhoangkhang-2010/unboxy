@@ -1,0 +1,81 @@
+# Build bản iOS trên máy Mac của GitHub. Chạy bằng tay: Actions > iOS > Run workflow.
+name: iOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.41.5
+
+jobs:
+  # Mở app trên iPhone ảo và giải nén thử.
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cài Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - run: flutter pub get
+
+      - name: Test trên máy Mac
+        run: flutter test test
+
+      - name: Mở iPhone ảo
+        run: |
+          udid=$(xcrun simctl list devices available --json | jq -r '[.devices | to_entries | sort_by(.key)[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          test "$udid" != null
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+
+      - name: Test trên iPhone ảo
+        run: flutter test integration_test -d "$UDID"
+
+      - name: Chụp màn hình
+        run: |
+          flutter build ios --simulator --debug
+          xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
+          xcrun simctl launch "$UDID" com.unboxy.app
+          sleep 15
+          xcrun simctl io "$UDID" screenshot man-hinh-ios.png
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: man-hinh-ios
+          path: man-hinh-ios.png
+
+  # Bản cho iPhone thật, chưa ký.
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cài Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - run: flutter pub get
+
+      - name: Build
+        run: flutter build ios --release --no-codesign
+
+      - name: Đóng gói IPA
+        run: |
+          mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry unboxy-ios-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unboxy-ios-unsigned
+          path: unboxy-ios-unsigned.ipa

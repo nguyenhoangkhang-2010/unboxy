@@ -1,0 +1,39 @@
+# Unboxy privacy policy
+
+Effective December 24, 2026. Applies to the Unboxy app on Android.
+
+## Summary
+
+Unboxy does not collect, send or sell your data. All extraction happens on your phone. The app does not ask for Internet access, has no ads, no tracking tools, and needs no account.
+
+## Files you open
+
+The app only reads files you choose, or files you open and share from another app. It does not scan your phone's storage.
+
+To extract an archive, the app makes a temporary copy in its own private storage. The copy is deleted when you are done. If the app is closed midway, anything left over is cleaned up the next time it opens.
+
+## Extracted files
+
+Extracted files are kept in the app's private storage on your phone. They only leave it when you save them to another folder, open them, or share them with another app. The receiving app then handles them under its own policy.
+
+## Passwords
+
+A password you enter is only used to open that archive. The app does not store passwords and does not send them anywhere.
+
+## Permissions the app uses
+
+Notifications: to show progress and results. You can decline and still extract files.
+
+Background work: so an extraction you started is not stopped when you switch apps or turn off the screen.
+
+## Keeping and deleting data
+
+Extracted files are kept until you delete them in the app. Removing the app, or clearing its data in Android Settings, deletes everything left in its private storage.
+
+## Policy changes
+
+If this policy changes, the new version is published on this page and in an app update, with a new effective date.
+
+## Contact
+
+If you have questions about privacy, contact the developer.

@@ -1,0 +1,39 @@
+# Chính sách riêng tư của ứng dụng Unboxy
+
+Có hiệu lực từ ngày 24 tháng 12 năm 2026. Áp dụng cho ứng dụng Unboxy trên Android.
+
+## Tóm tắt
+
+Unboxy không thu thập, không gửi đi và không bán dữ liệu của bạn. Mọi việc giải nén diễn ra ngay trên điện thoại. Ứng dụng không xin quyền truy cập Internet, không có quảng cáo, không có công cụ theo dõi và không cần tài khoản.
+
+## File bạn mở
+
+Ứng dụng chỉ đọc những file bạn tự chọn, hoặc bạn mở và chia sẻ sang từ ứng dụng khác. Ứng dụng không quét bộ nhớ của điện thoại.
+
+Để giải nén, ứng dụng chép tạm file nén vào vùng lưu trữ riêng của mình. Bản chép tạm được xóa khi bạn dùng xong. Nếu ứng dụng bị tắt giữa chừng, phần còn sót được dọn ở những lần mở sau.
+
+## Kết quả giải nén
+
+File đã giải nén nằm trong vùng lưu trữ riêng của ứng dụng trên điện thoại. File chỉ rời khỏi đó khi bạn tự lưu ra thư mục khác, mở hoặc chia sẻ sang ứng dụng khác. Khi đó, ứng dụng nhận file xử lý theo chính sách riêng của họ.
+
+## Mật khẩu
+
+Mật khẩu bạn nhập chỉ dùng để mở file nén đó. Ứng dụng không lưu mật khẩu và không gửi mật khẩu đi đâu.
+
+## Quyền ứng dụng sử dụng
+
+Thông báo: để hiện tiến độ và kết quả giải nén. Bạn có thể từ chối mà vẫn giải nén được.
+
+Chạy nền: để việc giải nén bạn đã bắt đầu không bị dừng khi bạn chuyển sang ứng dụng khác hoặc tắt màn hình.
+
+## Lưu giữ và xóa dữ liệu
+
+File đã giải nén được giữ đến khi bạn xóa trong ứng dụng. Gỡ ứng dụng hoặc xóa dữ liệu ứng dụng trong phần Cài đặt của Android sẽ xóa toàn bộ file còn trong vùng lưu trữ riêng.
+
+## Thay đổi chính sách
+
+Nếu chính sách thay đổi, bản mới được đăng tại trang này và trong bản cập nhật của ứng dụng, kèm ngày hiệu lực mới.
+
+## Liên hệ
+
+Nếu có câu hỏi về quyền riêng tư, hãy liên hệ nhà phát triển.

@@ -1,0 +1,44 @@
+name: unboxy
+description: "Giải nén RAR, ZIP, 7z, TAR trên Android và iOS."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.11.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  ffi: ^2.2.0
+  file_picker: ^13.6.3
+  koni_archive: ^0.9.0
+  koni_archive_core: ^0.9.0
+  open_filex: ^5.0.0
+  path: ^1.9.1
+  path_provider: ^2.1.6
+  share_plus: ^13.3.1
+  # Ghim chính xác: rar_engine.dart dùng thẳng binding bên trong gói này.
+  unrar: 0.2.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  integration_test:
+    sdk: flutter
+
+# Flutter 3.41 ghim meta 1.17, còn công cụ biên dịch UnRAR cần ^1.19.
+# meta chỉ chứa annotation. Bỏ dòng này sau khi nâng Flutter.
+dependency_overrides:
+  meta: ^1.19.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/privacy_en.txt
+    - assets/privacy_vi.txt
+  shaders:
+    - shaders/glass.frag
