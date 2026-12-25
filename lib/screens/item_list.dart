@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 
 import '../library.dart';
+import '../library_store.dart';
 import '../ui/glass.dart';
 import '../ui/page_scaffold.dart';
 import '../ui/theme.dart';
@@ -20,6 +21,11 @@ void showMessage(BuildContext context, String message) =>
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+
+/// Kết quả đã nằm trong Documents thì nút này chỉ chép thêm một bản.
+String exportLabel(String path) => Library.isShared(path)
+    ? tr('Copy to another folder', 'Chép ra nơi khác')
+    : tr('Save to device', 'Lưu ra máy');
 
 Future<void> exportFolder(BuildContext context, Directory folder) async {
   String message;
@@ -39,11 +45,11 @@ Future<void> exportFolder(BuildContext context, Directory folder) async {
 }
 
 Future<void> openExternally(BuildContext context, String path) async {
-  final result = await OpenFilex.open(path);
-  if (!context.mounted || result.type == ResultType.done) return;
+  final result = await Library.openFile(path);
+  if (!context.mounted || result == ResultType.done) return;
   showMessage(
     context,
-    result.type == ResultType.noAppToOpen
+    result == ResultType.noAppToOpen
         ? tr(
             'No app on this device can open this type of file.',
             'Máy chưa có app nào mở được loại file này.',
@@ -166,7 +172,7 @@ class _ItemListState extends State<ItemList> {
             option(
               _Action.export,
               CupertinoIcons.square_arrow_down,
-              tr('Save to device', 'Lưu ra máy'),
+              exportLabel(item.path),
             ),
           if (!isFolder)
             option(_Action.share, CupertinoIcons.share, tr('Share', 'Chia sẻ')),
@@ -205,7 +211,11 @@ class _ItemListState extends State<ItemList> {
     );
     if (name == null || name == p.basename(item.path)) return;
     try {
-      await item.rename(p.join(p.dirname(item.path), name));
+      final target = p.join(p.dirname(item.path), name);
+      await item.rename(target);
+      if (mounted) {
+        AppScope.maybeOf(context)?.archives.folderRenamed(item.path, target);
+      }
     } on FileSystemException {
       if (mounted) {
         showMessage(context, tr('Could not rename.', 'Không đổi tên được.'));

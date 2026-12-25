@@ -2,12 +2,19 @@ package com.unboxy.app
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.provider.Settings
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -16,8 +23,9 @@ import java.io.IOException
 import kotlin.concurrent.thread
 
 /**
- * Hai việc cần tới Android: chép thư mục đã giải nén ra nơi người dùng chọn
- * (Storage Access Framework), và nhận file nén được mở từ app khác.
+ * Những việc cần tới Android: quyền xem file trong máy, chép thư mục ra nơi
+ * người dùng chọn (Storage Access Framework), mở file bằng app khác, và nhận
+ * file nén được mở từ app khác.
  */
 class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
@@ -127,6 +135,20 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "takeIncoming" -> takeIncoming(result)
                 "exportFolder" -> exportFolder(File(call.arguments as String), result)
+                "hasStorageAccess" -> result.success(hasStorageAccess())
+                "requestStorageAccess" -> {
+                    requestStorageAccess()
+                    result.success(null)
+                }
+                "openAccessSettings" -> {
+                    openAccessSettings()
+                    result.success(null)
+                }
+                "storagePlaces" -> result.success(storagePlaces())
+                "freeSpace" -> result.success(
+                    runCatching { StatFs(call.arguments as String).availableBytes }.getOrNull(),
+                )
+                "openFile" -> result.success(openFile(File(call.arguments as String)))
                 "extractionStarted" -> {
                     // Android có thể từ chối khi app vừa bị đẩy xuống nền. Giải
                     // nén vẫn chạy, chỉ là không được bảo vệ.
@@ -157,6 +179,94 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        }
+    }
+
+    private fun hasStorageAccess(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            storagePermissions.all {
+                checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+            }
+        }
+
+    /** App biết kết quả khi người dùng quay lại màn hình của nó. */
+    private fun requestStorageAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            openAccessSettings()
+        } else {
+            requestPermissions(storagePermissions, ASK_STORAGE)
+        }
+    }
+
+    private fun openAccessSettings() {
+        val app = Uri.parse("package:$packageName")
+        val choices = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                add(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, app))
+                add(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+            add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
+        }
+        // Vài hãng máy bỏ mất trang đầu tiên.
+        for (intent in choices) {
+            try {
+                startActivity(intent)
+                return
+            } catch (_: ActivityNotFoundException) {
+                continue
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != ASK_STORAGE || permissions.isEmpty() || hasStorageAccess()) return
+        // Đã từ chối hẳn: Android không hỏi nữa, chỉ còn bật được trong Cài đặt.
+        if (permissions.none { shouldShowRequestPermissionRationale(it) }) openAccessSettings()
+    }
+
+    /** Bộ nhớ trong đứng trước, sau đó là các thẻ nhớ đang gắn. */
+    @Suppress("DEPRECATION")
+    private fun storagePlaces(): Map<String, Any> {
+        val main = Environment.getExternalStorageDirectory().path
+        val others = getExternalFilesDirs(null).filterNotNull()
+            .map { it.path.substringBefore("/Android/") }
+        return mapOf(
+            "roots" to (listOf(main) + others).distinct(),
+            "documents" to Environment
+                .getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS).path,
+        )
+    }
+
+    /**
+     * open_filex đòi thêm quyền xem ảnh, video với file nằm ngoài vùng riêng,
+     * dù app đã xem được mọi file. Trả về "done", "noApp" hoặc "error".
+     */
+    private fun openFile(file: File): String {
+        val type = MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
+        return try {
+            val uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileProvider.com.crazecoder.openfile",
+                file,
+            )
+            startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, type)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            )
+            "done"
+        } catch (_: ActivityNotFoundException) {
+            "noApp"
+        } catch (_: Exception) {
+            "error"
         }
     }
 
@@ -234,6 +344,11 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val PICK_TREE = 7301
         const val ASK_NOTIFICATIONS = 7302
+        const val ASK_STORAGE = 7303
+        val storagePermissions = arrayOf(
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+        )
         var cleanedThisProcess = false
     }
 }

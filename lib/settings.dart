@@ -21,6 +21,7 @@ class Settings extends ChangeNotifier {
           LibrarySort.values.asNameMap()[data['sort']] ?? LibrarySort.newest;
       _introSeen = data['introSeen'] == true;
       _glass = data['glass'] != false;
+      _accessDeclined = data['accessDeclined'] == true;
       _language =
           AppLanguage.values.asNameMap()[data['language']] ??
           AppLanguage.system;
@@ -43,6 +44,11 @@ class Settings extends ChangeNotifier {
   bool get introSeen => _introSeen;
   set introSeen(bool value) => _update(() => _introSeen = value);
 
+  /// Đã bấm "Để sau" ở thẻ xin quyền trên Trang chủ.
+  var _accessDeclined = false;
+  bool get accessDeclined => _accessDeclined;
+  set accessDeclined(bool value) => _update(() => _accessDeclined = value);
+
   /// Hiệu ứng kính lỏng. Tắt được cho máy yếu.
   var _glass = true;
   bool get glass => _glass;
@@ -62,6 +68,7 @@ class Settings extends ChangeNotifier {
           'sort': _sort.name,
           'introSeen': _introSeen,
           'glass': _glass,
+          'accessDeclined': _accessDeclined,
           'language': _language.name,
         }),
       );

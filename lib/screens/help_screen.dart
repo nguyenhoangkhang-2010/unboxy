@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 
+import '../library_store.dart';
 import '../ui/box_view.dart';
 import '../ui/page_scaffold.dart';
 import '../l10n.dart';
@@ -35,7 +36,10 @@ class HelpScreen extends StatefulWidget {
 }
 
 class _HelpScreenState extends State<HelpScreen> {
-  static List<(String, List<_Topic>)> get _groups => [
+  /// App được xem file trong máy và lưu kết quả vào Documents/Unboxy.
+  bool get _shared => AppScope.maybeOf(context)?.archives.hasAccess ?? false;
+
+  List<(String, List<_Topic>)> get _groups => [
     (
       tr('Opening archives', 'Mở file nén'),
       [
@@ -57,8 +61,13 @@ class _HelpScreenState extends State<HelpScreen> {
               'Tải đủ mọi phần về máy.',
             ),
             tr(
-              'Tap "Choose archive" on Home.',
-              'Bấm "Chọn file nén" ở Trang chủ.',
+              'If the set is listed on Home, just tap it: the app already found every part.',
+              'Bộ file đã hiện ở Trang chủ thì chỉ cần chạm vào: app đã gom '
+                  'đủ các phần.',
+            ),
+            tr(
+              'Otherwise tap "Choose archive" on Home.',
+              'Nếu chưa hiện, bấm "Chọn file nén" ở Trang chủ.',
             ),
             tr(
               'Select all the parts together and open them. If one is missing, the app tells you its name.',
@@ -142,9 +151,10 @@ class _HelpScreenState extends State<HelpScreen> {
             'Vì sao app báo thiếu dung lượng?',
           ),
           tr(
-            'While extracting, the device holds a temporary copy of the archive and the extracted files. A 1 GB archive may need 2 GB free or more. The temporary copy is removed at the end.',
-            'Lúc giải nén, máy phải chứa cả bản chép tạm của file nén và phần '
-                'giải nén ra. File 1 GB có thể cần 2 GB trống hoặc hơn. Bản chép '
+            'The device must hold both the archive and the extracted files. Archives opened with "Choose archive" or from another app are also copied while open, so a 1 GB archive may need 2 GB free or more. The copy is removed at the end.',
+            'Máy phải chứa cả file nén và phần giải nén ra. File mở bằng nút '
+                '"Chọn file nén" hoặc từ app khác còn được chép tạm trong lúc '
+                'mở, nên file 1 GB có thể cần 2 GB trống hoặc hơn. Bản chép '
                 'tạm được xóa khi xong.',
           ),
         ),
@@ -172,7 +182,14 @@ class _HelpScreenState extends State<HelpScreen> {
           CupertinoIcons.folder_open,
           const Color(0xFF8A6100),
           tr('Where are the extracted files?', 'File đã giải nén nằm ở đâu?'),
-          Platform.isAndroid
+          _shared
+              ? tr(
+                  'On the Library page, and in the Documents/Unboxy folder of your device. Other apps can see them there, and they stay if you remove Unboxy.',
+                  'Trong trang Thư viện, và trong thư mục Documents/Unboxy của '
+                      'máy. App khác thấy được chúng ở đó, và gỡ Unboxy thì '
+                      'chúng vẫn còn.',
+                )
+              : Platform.isAndroid
               ? tr(
                   'On the Library page of the app. To let other apps see them, save them to the device:',
                   'Trong trang Thư viện của app. Muốn app khác nhìn thấy thì lưu '
@@ -183,7 +200,7 @@ class _HelpScreenState extends State<HelpScreen> {
                   'Trong trang Thư viện, và trong app Tệp, mục Trên iPhone. Gỡ '
                       'app thì các file này sẽ mất.',
                 ),
-          steps: Platform.isAndroid
+          steps: Platform.isAndroid && !_shared
               ? [
                   tr(
                     'Open the folder in Library.',

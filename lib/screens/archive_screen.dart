@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import '../archive/archive_service.dart';
+import '../archive/risk.dart';
 import '../archive/volumes.dart';
 import '../library.dart';
 import '../ui/box_view.dart';
@@ -20,10 +21,18 @@ import 'folder_view.dart';
 
 /// Xem nội dung file nén rồi giải nén. Trả về thư mục kết quả khi xong.
 class ArchiveScreen extends StatefulWidget {
-  const ArchiveScreen({super.key, required this.library, required this.paths});
+  const ArchiveScreen({
+    super.key,
+    required this.library,
+    required this.paths,
+    this.onExtractedAll,
+  });
 
   final Library library;
   final List<String> paths;
+
+  /// Gọi khi đã lấy ra đủ mọi file, không file nào lỗi.
+  final void Function(Directory folder)? onExtractedAll;
 
   @override
   State<ArchiveScreen> createState() => ArchiveScreenState();
@@ -40,6 +49,9 @@ class ArchiveScreenState extends State<ArchiveScreen> {
   String? _password;
   ExtractTask? _task;
   var _cancelling = false;
+
+  /// Các file có thể chạy hoặc cài chương trình.
+  var _risky = const <String>[];
 
   /// Số byte của lần giải nén đang chạy.
   var _total = 0;
@@ -80,6 +92,7 @@ class ArchiveScreenState extends State<ArchiveScreen> {
         if (!mounted) return;
         setState(() {
           _listing = listing;
+          _risky = riskyFiles(listing.files.map((file) => file.path));
           _groups = _groupByFolder(listing.files);
         });
         return;
@@ -165,9 +178,13 @@ class ArchiveScreenState extends State<ArchiveScreen> {
         !await _askPassword(wrong: false)) {
       return;
     }
+    if (!await _hasRoom() || !mounted) return;
     while (mounted) {
       try {
         final (report, folder) = await _runTask();
+        if (_wanted.length == _listing!.files.length && report.failed.isEmpty) {
+          widget.onExtractedAll?.call(folder);
+        }
         if (!mounted) return;
         setState(() => _done = report);
         HapticFeedback.mediumImpact();
@@ -206,6 +223,45 @@ class ArchiveScreenState extends State<ArchiveScreen> {
         return;
       }
     }
+  }
+
+  /// Hỏi trước khi máy có vẻ không đủ chỗ. Dung lượng ghi trong file nén có
+  /// thể sai, nên người dùng vẫn được thử.
+  Future<bool> _hasRoom() async {
+    final free = await widget.library.device.freeSpace(
+      widget.library.root.path,
+    );
+    if (free == null || !mounted) return true;
+    // Với .tar.gz, máy phải bung lớp gzip ra trước.
+    final layered =
+        _listing!.files.length > 1 && isGzipName(widget.paths.first);
+    final needed = _wantedSize + (layered ? _listing!.totalSize : 0);
+    if (free >= needed) return true;
+    return await showCupertinoDialog<bool>(
+          context: context,
+          builder: (context) => CupertinoAlertDialog(
+            title: Text(tr('Low on space', 'Sắp hết chỗ trống')),
+            content: Text(
+              tr(
+                'This needs ${formatSize(needed)}, but the device has ${formatSize(free)} free. Extraction will probably stop midway.',
+                'Cần ${formatSize(needed)}, trong khi máy chỉ còn trống '
+                    '${formatSize(free)}. Việc giải nén có thể dừng giữa chừng.',
+              ),
+            ),
+            actions: [
+              CupertinoDialogAction(
+                isDefaultAction: true,
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(tr('Cancel', 'Hủy')),
+              ),
+              CupertinoDialogAction(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(tr('Try anyway', 'Vẫn thử')),
+              ),
+            ],
+          ),
+        ) ??
+        false;
   }
 
   Future<(ExtractReport, Directory)> _runTask() async {
@@ -290,6 +346,17 @@ class ArchiveScreenState extends State<ArchiveScreen> {
     ),
   );
 
+  String get _riskMessage {
+    final name = p.posix.basename(_risky.first.replaceAll(r'\', '/'));
+    final more = _risky.length - 1;
+    return tr(
+      '$name${more > 0 ? ' and ${plural(more, 'other file')}' : ''} can run or '
+          'install software. Open it only if you trust the sender.',
+      '$name${more > 0 ? ' và $more file khác' : ''} có thể chạy hoặc cài '
+          'phần mềm. Chỉ mở khi bạn tin người gửi.',
+    );
+  }
+
   String _reason(FailureKind kind) => switch (kind) {
     FailureKind.unsupported => tr(
       'compression method not supported',
@@ -348,8 +415,10 @@ class ArchiveScreenState extends State<ArchiveScreen> {
               curve: Curves.easeOutCubic,
               child: _error == null
                   ? const SizedBox(width: double.infinity)
-                  : _ErrorNote(_error!),
+                  : _Note(_error!),
             ),
+            if (_error == null && !extracting && _risky.isNotEmpty)
+              _Note(_riskMessage, warning: true),
             Expanded(child: _contents()),
           ],
         ),
@@ -560,34 +629,41 @@ class ArchiveScreenState extends State<ArchiveScreen> {
   }
 }
 
-class _ErrorNote extends StatelessWidget {
-  const _ErrorNote(this.message);
+/// Báo lỗi, hoặc nhắc cẩn thận khi [warning].
+class _Note extends StatelessWidget {
+  const _Note(this.message, {this.warning = false});
 
   final String message;
+  final bool warning;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final dark = Palette.isDark(context);
+    final foreground = warning
+        ? (dark ? const Color(0xFFFFE2A3) : const Color(0xFF5A3E00))
+        : colors.onErrorContainer;
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.fromLTRB(16, 18, 16, 0),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: colors.errorContainer,
+        color: warning
+            ? (dark ? const Color(0xFF4A3812) : const Color(0xFFFFEDC2))
+            : colors.errorContainer,
         borderRadius: BorderRadius.circular(22),
       ),
       child: Row(
         children: [
           Icon(
-            CupertinoIcons.exclamationmark_circle,
-            color: colors.onErrorContainer,
+            warning
+                ? CupertinoIcons.exclamationmark_shield
+                : CupertinoIcons.exclamationmark_circle,
+            color: foreground,
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              message,
-              style: TextStyle(color: colors.onErrorContainer),
-            ),
+            child: Text(message, style: TextStyle(color: foreground)),
           ),
         ],
       ),

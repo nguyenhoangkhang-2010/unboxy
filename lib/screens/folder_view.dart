@@ -103,7 +103,7 @@ class _FolderScreenState extends State<FolderScreen> {
     bottom: Library.canExport
         ? BottomAction(
             child: BigButton(
-              label: tr('Save to device', 'Lưu ra máy'),
+              label: exportLabel(widget.folder.path),
               icon: CupertinoIcons.square_arrow_down,
               onPressed: () => exportFolder(context, widget.folder),
             ),

@@ -108,6 +108,7 @@ Future<void> gunzip(
       checkCancelled();
       sink.writeFromSync(chunk);
     }
+    sink.flushSync(); // Xem OutputFile.finish.
   } on FormatException {
     throw const ArchiveFailure(FailureKind.corrupt);
   } finally {

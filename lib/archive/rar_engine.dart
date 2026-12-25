@@ -127,7 +127,7 @@ ExtractReport extractRar(
         } else {
           final copy = output.createFile(name);
           copy.finish(null);
-          original.copySync(copy.file.path);
+          copyFile(original, copy.file.path);
           written[name] = copy.file;
         }
         continue;

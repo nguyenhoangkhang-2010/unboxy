@@ -1,21 +1,26 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'l10n.dart';
 import 'archive/models.dart';
+import 'archive/output.dart';
+import 'device_storage.dart';
 
 /// Nơi app lưu kết quả giải nén.
 ///
 /// Trên iOS thư mục này hiện trong app Tệp. Trên Android nó là vùng riêng của
-/// app, muốn đưa ra ngoài thì dùng [exportFolder].
+/// app, cho đến khi người dùng cho phép và [keepIn] chuyển sang Documents.
 class Library {
-  Library(this.root, this._work);
+  Library(this._root, this._work, {this.device = const DeviceStorage()})
+    : privateRoot = _root;
 
   static Future<Library> open() async {
     final documents = await getApplicationDocumentsDirectory();
@@ -26,13 +31,36 @@ class Library {
     if (await work.exists()) await work.delete(recursive: true);
     await work.create(recursive: true);
     await root.create(recursive: true);
-    return Library(root, work);
+    final library = Library(root, work);
+    if (await library.device.hasAccess()) await library.useDocuments();
+    return library;
   }
+
+  /// Lưu kết quả vào `Documents/Unboxy`, để gỡ app không mất file. Cần có
+  /// quyền xem bộ nhớ. Trả về true nếu vừa đổi chỗ.
+  Future<bool> useDocuments() async {
+    final places = await device.places();
+    return keepIn(Directory(p.join(places.documents, 'Unboxy')));
+  }
+
+  /// [path] nằm ở bộ nhớ chung, app khác cũng nhìn thấy.
+  static bool isShared(String path) => path.startsWith('/storage/');
 
   static const _channel = MethodChannel('unboxy/storage');
 
-  final Directory root;
-  final Directory _work;
+  final DeviceStorage device;
+  final Directory privateRoot;
+  Directory _root;
+  Directory _work;
+
+  /// Nơi kết quả mới được lưu vào.
+  Directory get root => _root;
+
+  /// Mọi nơi đang có kết quả: phần cũ có thể còn nằm ở [privateRoot].
+  List<Directory> get roots => [
+    _root,
+    if (_root.path != privateRoot.path) privateRoot,
+  ];
 
   String get workDir => _work.path;
 
@@ -41,20 +69,67 @@ class Library {
     '${DateTime.now().microsecondsSinceEpoch}_${Random().nextInt(1 << 20)}',
   );
 
-  /// Chuyển kết quả hoàn chỉnh từ [stagingDir] vào thư viện.
-  Future<Directory> commit(String stagingDir, String title) async {
-    var target = p.join(root.path, title);
-    for (var n = 2; await FileSystemEntity.type(target) != _none; n++) {
-      target = p.join(root.path, '$title ($n)');
+  /// Phần đang giải nén dở nằm cạnh kết quả, để khi xong chỉ cần đổi tên.
+  static const workName = '.extracting';
+
+  /// Từ giờ lưu kết quả vào [folder]. Trả về true nếu vừa đổi chỗ.
+  Future<bool> keepIn(Directory folder) async {
+    if (folder.path == _root.path) return false;
+    final work = Directory(p.join(folder.path, workName));
+    try {
+      if (await work.exists()) await work.delete(recursive: true);
+      await work.create(recursive: true);
+    } on FileSystemException {
+      return false; // Vẫn dùng chỗ cũ.
     }
-    final result = await Directory(p.join(stagingDir, 'out')).rename(target);
-    await Directory(stagingDir).delete(recursive: true);
-    return result;
+    _root = folder;
+    _work = work;
+    return true;
   }
 
-  static const _none = FileSystemEntityType.notFound;
+  /// Chuyển kết quả cũ từ vùng riêng sang [root]. Mục nào chưa chuyển được thì
+  /// vẫn nằm nguyên ở chỗ cũ và vẫn hiện trong thư viện.
+  Future<void> migrate({required Future<void> Function() onMoved}) async {
+    if (_root.path == privateRoot.path) return;
+    try {
+      final old = [
+        await for (final item in privateRoot.list(followLinks: false))
+          (item, (await item.stat()).changed),
+      ]..sort((a, b) => a.$2.compareTo(b.$2)); // Giữ thứ tự cũ, mới.
+      for (final (item, _) in old) {
+        await _place(item.path, p.basename(item.path));
+        await onMoved();
+      }
+    } on FileSystemException {
+      // Thường là hết chỗ trống. Lần mở sau thử lại.
+    }
+  }
+
+  /// Chuyển kết quả hoàn chỉnh từ [stagingDir] vào thư viện.
+  Future<Directory> commit(String stagingDir, String title) async {
+    final target = await _place(p.join(stagingDir, 'out'), title);
+    await Directory(stagingDir).delete(recursive: true);
+    return Directory(target);
+  }
+
+  /// Chuyển [source] vào [root] dưới tên [name], đánh số nếu trùng.
+  Future<String> _place(String source, String name) {
+    final target = p.join(_root.path, cleanName(name));
+    final temp = p.join(newStagingDir(), 'copy');
+    return Isolate.run(() => _move(source, target, temp));
+  }
 
   static bool get canExport => Platform.isAndroid;
+
+  /// Mở [path] bằng app khác trong máy.
+  static Future<ResultType> openFile(String path) async {
+    if (!Platform.isAndroid) return (await OpenFilex.open(path)).type;
+    return switch (await _channel.invokeMethod<String>('openFile', path)) {
+      'done' => ResultType.done,
+      'noApp' => ResultType.noAppToOpen,
+      _ => ResultType.error,
+    };
+  }
 
   /// Hỏi nơi lưu rồi chép [folder] vào đó. Trả về false nếu người dùng thôi.
   static Future<bool> exportFolder(Directory folder) async =>
@@ -89,6 +164,59 @@ class Library {
       }
     }
   }
+}
+
+/// Đổi tên [source] thành [target]. Hai nơi khác phân vùng thì chép đủ vào
+/// [temp] trước, nên không bao giờ có bản dở dang ở [target].
+String _move(String source, String target, String temp) {
+  final free = _freePath(target);
+  final item = FileSystemEntity.isDirectorySync(source)
+      ? Directory(source)
+      : File(source);
+  try {
+    return item.renameSync(free).path;
+  } on FileSystemException {
+    try {
+      Directory(p.dirname(temp)).createSync(recursive: true);
+      _copy(item, temp);
+      (item is Directory ? Directory(temp) : File(temp)).renameSync(free);
+    } finally {
+      final dir = Directory(p.dirname(temp));
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    }
+    item.deleteSync(recursive: true);
+    return free;
+  }
+}
+
+void _copy(FileSystemEntity source, String target) {
+  if (source is Directory) {
+    Directory(target).createSync();
+    for (final child in source.listSync(followLinks: false)) {
+      final name = cleanName(p.basename(child.path));
+      _copy(child, _freePath(p.join(target, name)));
+    }
+  } else if (source is File) {
+    copyFile(source, target);
+    final copy = File(target);
+    try {
+      copy.setLastModifiedSync(source.lastModifiedSync());
+    } on FileSystemException {
+      // Ngày sửa đổi chỉ là thông tin phụ.
+    }
+  }
+}
+
+String _freePath(String wanted) {
+  var path = wanted;
+  for (
+    var n = 2;
+    FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound;
+    n++
+  ) {
+    path = '$wanted ($n)';
+  }
+  return path;
 }
 
 /// Giữ app chạy khi người dùng rời đi giữa lúc giải nén, kèm thông báo tiến độ

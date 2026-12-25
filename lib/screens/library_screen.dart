@@ -8,6 +8,7 @@ import '../ui/box_view.dart';
 import '../ui/glass.dart';
 import '../ui/page_scaffold.dart';
 import '../ui/theme.dart';
+import '../ui/widgets.dart';
 import 'home_screen.dart';
 import '../l10n.dart';
 import 'item_list.dart';
@@ -65,7 +66,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         title: tr('Library', 'Thư viện'),
         showBack: false,
         action: hasItems ? _sortButton() : null,
-        header: hasItems ? _searchBar() : null,
+        header: hasItems ? StageSearchBar(_search) : null,
         slivers: switch (entries) {
           null => const [],
           [] => [
@@ -109,36 +110,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ],
       ),
     ),
-  );
-
-  Widget _searchBar() => SearchBar(
-    controller: _search,
-    hintText: tr('Search by name', 'Tìm theo tên'),
-    elevation: const WidgetStatePropertyAll(0),
-    constraints: const BoxConstraints(minHeight: 46),
-    backgroundColor: const WidgetStatePropertyAll(Color(0x2EFFFFFF)),
-    textStyle: const WidgetStatePropertyAll(
-      TextStyle(color: Colors.white, fontSize: 17),
-    ),
-    hintStyle: const WidgetStatePropertyAll(
-      TextStyle(color: Color(0xD9FFFFFF), fontSize: 17),
-    ),
-    leading: const Padding(
-      padding: EdgeInsets.only(left: 6),
-      child: Icon(CupertinoIcons.search, color: Colors.white, size: 21),
-    ),
-    trailing: [
-      if (_search.text.isNotEmpty)
-        IconButton(
-          tooltip: tr('Clear search', 'Xóa chữ đã nhập'),
-          onPressed: _search.clear,
-          icon: const Icon(
-            CupertinoIcons.clear_circled_solid,
-            color: Colors.white,
-            size: 20,
-          ),
-        ),
-    ],
   );
 
   Widget _list(BuildContext context, List<LibraryEntry> entries) {

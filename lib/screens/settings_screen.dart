@@ -28,7 +28,7 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final data = AppScope.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([data.store, data.settings]),
+      listenable: Listenable.merge([data.store, data.settings, data.archives]),
       builder: (context, _) => PageScaffold(
         title: tr('Settings', 'Cài đặt'),
         showBack: false,
@@ -92,6 +92,24 @@ class SettingsScreen extends StatelessWidget {
                 ),
           onTap: () => openPage(context, const StorageScreen()),
         ),
+        if (data.archives.supported)
+          SettingsRow(
+            icon: CupertinoIcons.folder,
+            color: const Color(0xFF2569B3),
+            label: tr('Access to files', 'Quyền xem file trong máy'),
+            detail: data.archives.hasAccess ?? false
+                ? tr(
+                    'Allowed. Results are kept in Documents/Unboxy',
+                    'Đã cho phép. Kết quả nằm trong Documents/Unboxy',
+                  )
+                : tr(
+                    'Off. The app only sees files you choose',
+                    'Chưa bật. App chỉ thấy file bạn tự chọn',
+                  ),
+            onTap: data.archives.hasAccess ?? false
+                ? data.archives.openSettings
+                : data.archives.requestAccess,
+          ),
       ],
     ),
     GroupTitle(tr('Help', 'Trợ giúp')),

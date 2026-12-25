@@ -10,7 +10,8 @@ import 'models.dart';
 /// Giới hạn độ dài tên file (byte UTF-8) trên Android và iOS.
 const _maxNameBytes = 255;
 
-final _illegalChars = Platform.isWindows
+// Bộ nhớ chung của Android không nhận các ký tự này, giống Windows.
+final _illegalChars = Platform.isWindows || Platform.isAndroid
     ? RegExp(r'[\x00-\x1f<>:"|?*]')
     : RegExp(r'[\x00-\x1f]');
 
@@ -20,12 +21,15 @@ String? safeRelativePath(String raw) {
   final segments = <String>[];
   for (var segment
       in raw.replaceFirst(RegExp(r'^[A-Za-z]:'), '').split(RegExp(r'[/\\]'))) {
-    segment = segment.replaceAll(_illegalChars, '_');
+    segment = cleanName(segment);
     if (segment.isEmpty || segment == '.' || segment == '..') continue;
     segments.add(_fitName(segment));
   }
   return segments.isEmpty ? null : p.joinAll(segments);
 }
+
+/// [name] sau khi thay các ký tự mà bộ nhớ của máy không nhận.
+String cleanName(String name) => name.replaceAll(_illegalChars, '_');
 
 String _fitName(String name, [String suffix = '']) {
   final extension = p.extension(name);
@@ -121,14 +125,24 @@ class OutputFile {
   final String _rawPath;
   final File file;
   final RandomAccessFile _handle;
+  var _unsynced = 0;
 
   void write(Uint8List chunk) {
     _writer.checkCancelled();
     _handle.writeFromSync(chunk);
+    // File lớn thì kiểm tra dần, để máy hết chỗ là dừng sớm.
+    _unsynced += chunk.length;
+    if (_unsynced >= 32 << 20) {
+      _handle.flushSync();
+      _unsynced = 0;
+    }
     _writer._wrote(chunk.length, _rawPath);
   }
 
   void finish(DateTime? modified) {
+    // Bộ nhớ chung của Android nhận dữ liệu cả khi ổ đã đầy, và chỉ báo lỗi
+    // lúc này. Bỏ dòng này thì file bị cụt mà không ai biết.
+    _handle.flushSync();
     _handle.closeSync();
     if (modified != null) {
       try {
@@ -144,5 +158,29 @@ class OutputFile {
   void discard() {
     _handle.closeSync();
     if (file.existsSync()) file.deleteSync();
+  }
+}
+
+/// Chép và chắc chắn bản mới đã xuống ổ. [File.copySync] không gọi flush nên có
+/// thể để lại file cụt khi hết chỗ, xem [OutputFile.finish].
+void copyFile(File source, String target) {
+  final input = source.openSync();
+  final output = File(target).openSync(mode: FileMode.writeOnly);
+  try {
+    final buffer = Uint8List(1 << 20);
+    var unsynced = 0;
+    for (var n = input.readIntoSync(buffer); n > 0;) {
+      output.writeFromSync(buffer, 0, n);
+      unsynced += n;
+      if (unsynced >= 32 << 20) {
+        output.flushSync();
+        unsynced = 0;
+      }
+      n = input.readIntoSync(buffer);
+    }
+    output.flushSync();
+  } finally {
+    input.closeSync();
+    output.closeSync();
   }
 }
