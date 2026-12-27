@@ -1,0 +1,81 @@
+# Tạo APK đã ký rồi đưa lên trang Releases. Chạy khi đẩy tag phiên bản, ví dụ v1.1.0.
+# Cần hai secret: ANDROID_KEYSTORE_BASE64 và ANDROID_KEY_PROPERTIES. Xem README.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.41.5
+  # Dấu vân tay chứng chỉ ký (công khai, có trong mọi APK). Ký bằng khóa khác thì
+  # điện thoại không cài đè lên bản cũ được.
+  CERT_SHA256: 942dd58257039ebcf7df2c3e1a4d683408b60caa3a22e1244c7ce2a78d4c467d
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  apk:
+    name: Tạo APK
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: So tag với pubspec.yaml
+        run: |
+          version=$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' pubspec.yaml | tr -d '\r')
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag là $GITHUB_REF_NAME nhưng pubspec.yaml ghi $version. Sửa cho khớp rồi tạo lại tag."
+            exit 1
+          fi
+
+      - name: Lấy khóa ký
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PROPERTIES: ${{ secrets.ANDROID_KEY_PROPERTIES }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$PROPERTIES" ]; then
+            echo "::error::Thiếu secret ANDROID_KEYSTORE_BASE64 hoặc ANDROID_KEY_PROPERTIES. Xem README."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE" | base64 --decode > android/upload-keystore.jks
+          printf '%s\n' "$PROPERTIES" > android/key.properties
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Cài Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - run: flutter pub get --enforce-lockfile
+
+      - run: flutter build apk --release --target-platform android-arm64
+
+      - name: Kiểm tra chữ ký
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          certs=$("$tools/apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk)
+          if ! grep -q "SHA-256 digest: $CERT_SHA256" <<< "$certs"; then
+            echo "::error::APK ký bằng khóa khác với các bản trước."
+            exit 1
+          fi
+
+      - name: Đưa lên Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="unboxy-$GITHUB_REF_NAME-arm64.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$apk"
+          gh release create "$GITHUB_REF_NAME" "$apk" --title "Unboxy ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
