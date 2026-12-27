@@ -51,7 +51,14 @@ jobs:
 
       - run: flutter pub get --enforce-lockfile
 
-      - run: flutter test test
+      # Ghi tên test hỏng thành thông báo lỗi, xem được mà không cần mở log.
+      - name: Chạy test
+        shell: bash
+        run: |
+          if ! flutter test test | tee "$RUNNER_TEMP/test.log"; then
+            grep '❌' "$RUNNER_TEMP/test.log" | sed 's/^::group:://; s/^/::error::/' || true
+            exit 1
+          fi
 
   # Test không đụng tới phần Kotlin, nên phải build thử mới biết còn chạy không.
   android:
