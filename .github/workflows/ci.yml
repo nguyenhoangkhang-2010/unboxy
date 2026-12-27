@@ -1,0 +1,83 @@
+# Tự kiểm tra code mỗi lần push. Bản phát hành (release.yml) cũng chạy lại phần này.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.41.5
+
+jobs:
+  analyze:
+    name: Phân tích code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cài Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - run: flutter pub get --enforce-lockfile
+
+      - run: flutter analyze lib test integration_test
+
+  test:
+    name: Chạy test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cài Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      # Test đọc RAR phải biên dịch UnRAR. Flutter tìm ar và ld ngay cạnh clang++.
+      - name: Chuẩn bị trình biên dịch C++
+        run: |
+          dir=$(dirname "$(readlink -f "$(command -v clang++)")")
+          test -e "$dir/llvm-ar" || sudo ln -sf "$(command -v ar)" "$dir/ar"
+          test -e "$dir/ld.lld" || sudo ln -sf "$(command -v ld)" "$dir/ld"
+
+      - run: flutter pub get --enforce-lockfile
+
+      # Ghi tên test hỏng thành thông báo lỗi, xem được mà không cần mở log.
+      - name: Chạy test
+        shell: bash
+        run: |
+          if ! flutter test test | tee "$RUNNER_TEMP/test.log"; then
+            grep '❌' "$RUNNER_TEMP/test.log" | sed 's/^::group:://; s/^/::error::/' || true
+            exit 1
+          fi
+
+  # Test không đụng tới phần Kotlin, nên phải build thử mới biết còn chạy không.
+  android:
+    name: Build thử Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Cài Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - run: flutter pub get --enforce-lockfile
+
+      - run: flutter build apk --debug --target-platform android-arm64

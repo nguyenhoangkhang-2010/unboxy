@@ -44,6 +44,23 @@ chưa ký; phải ký bằng tài khoản Apple mới cài được lên iPhone.
 
 Test trên máy ảo hoặc điện thoại: `flutter test integration_test`.
 
+## Kiểm tra và tạo APK trên GitHub
+
+Mỗi lần push, `.github/workflows/ci.yml` phân tích code, chạy test và build thử bản
+Android. Kết quả nằm ở trang Actions.
+
+Đẩy một tag phiên bản thì `release.yml` kiểm tra lại, tạo APK đã ký cho điện thoại
+arm64 rồi đưa lên trang Releases:
+
+1. Sửa `version` trong `pubspec.yaml` (tăng cả số sau dấu `+`) và `appVersion` trong
+   `lib/settings.dart`, commit, gộp vào `main`.
+2. `git tag v1.1.0`, rồi `git push origin v1.1.0`. Tag phải khớp với `version`.
+
+Trước lần đầu, thêm hai secret ở Settings > Secrets and variables > Actions:
+
+- `ANDROID_KEYSTORE_BASE64`: file `android/upload-keystore.jks` đổi sang base64.
+- `ANDROID_KEY_PROPERTIES`: toàn bộ nội dung `android/key.properties`.
+
 ## Phát hành lên Google Play
 
 Tên gói là `com.unboxy.app`, không đổi được sau lần tải lên đầu tiên.
