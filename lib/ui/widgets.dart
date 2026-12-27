@@ -171,6 +171,9 @@ class FileBadge extends StatelessWidget {
     'PDF' || 'PPT' || 'PPTX' => const Color(0xFFB4500F),
     'XLS' || 'XLSX' || 'CSV' => const Color(0xFF24784A),
     'DOC' || 'DOCX' || 'TXT' || 'MD' => const Color(0xFF3A5FA8),
+    'RAR' || 'CBR' => const Color(0xFF7443B8),
+    'ZIP' || 'CBZ' => const Color(0xFF8A6100),
+    '7Z' || 'CB7' => const Color(0xFF24784A),
     _ => const Color(0xFF5B6E6B),
   };
 }
@@ -246,7 +249,11 @@ class ItemRow extends StatelessWidget {
     this.onMore,
     this.selected,
     this.accent,
+    this.trailing,
   });
+
+  /// Hiện ở cuối dòng khi không có ô tích và nút tùy chọn.
+  final Widget? trailing;
 
   /// Xem [FileBadge.accent].
   final Color? accent;
@@ -290,7 +297,7 @@ class ItemRow extends StatelessWidget {
     trailing: selected != null
         ? Tick(selected)
         : onMore == null
-        ? null
+        ? trailing
         : IconButton(
             tooltip: tr('Options', 'Tùy chọn'),
             onPressed: onMore,
@@ -433,4 +440,45 @@ class Tick extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Ô tìm kiếm trên nền xanh.
+class StageSearchBar extends StatelessWidget {
+  const StageSearchBar(this.controller, {super.key});
+
+  final TextEditingController controller;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: controller,
+    builder: (_, _) => SearchBar(
+      controller: controller,
+      hintText: tr('Search by name', 'Tìm theo tên'),
+      elevation: const WidgetStatePropertyAll(0),
+      constraints: const BoxConstraints(minHeight: 46),
+      backgroundColor: const WidgetStatePropertyAll(Color(0x2EFFFFFF)),
+      textStyle: const WidgetStatePropertyAll(
+        TextStyle(color: Colors.white, fontSize: 17),
+      ),
+      hintStyle: const WidgetStatePropertyAll(
+        TextStyle(color: Color(0xD9FFFFFF), fontSize: 17),
+      ),
+      leading: const Padding(
+        padding: EdgeInsets.only(left: 6),
+        child: Icon(CupertinoIcons.search, color: Colors.white, size: 21),
+      ),
+      trailing: [
+        if (controller.text.isNotEmpty)
+          IconButton(
+            tooltip: tr('Clear search', 'Xóa chữ đã nhập'),
+            onPressed: controller.clear,
+            icon: const Icon(
+              CupertinoIcons.clear_circled_solid,
+              color: Colors.white,
+              size: 20,
+            ),
+          ),
+      ],
+    ),
+  );
 }

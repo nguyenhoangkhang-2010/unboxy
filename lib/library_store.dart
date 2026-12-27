@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'device_archives.dart';
 import 'library.dart';
 import 'settings.dart';
 import 'l10n.dart';
@@ -73,8 +74,8 @@ class LibraryStore extends ChangeNotifier {
 
   Future<void> reload() async {
     final run = ++_run;
-    final root = library.root.path;
-    final result = await Isolate.run(() => _scan(root));
+    final roots = [for (final root in library.roots) root.path];
+    final result = await Isolate.run(() => _scan(roots));
     // Lần đọc sau đã bắt đầu thì bỏ kết quả cũ.
     if (_disposed || run != _run) return;
     entries = result;
@@ -97,9 +98,9 @@ class LibraryStore extends ChangeNotifier {
     super.dispose();
   }
 
-  static List<LibraryEntry> _scan(String root) {
+  static List<LibraryEntry> _scan(List<String> roots) {
     final entries = <LibraryEntry>[];
-    for (final item in Directory(root).listSync(followLinks: false)) {
+    for (final item in roots.expand(_children)) {
       try {
         var size = 0;
         var count = 0;
@@ -132,20 +133,42 @@ class LibraryStore extends ChangeNotifier {
   }
 }
 
+/// Người dùng xóa được thư mục trong Documents, nên có thể không đọc được.
+List<FileSystemEntity> _children(String root) {
+  try {
+    return [
+      for (final item in Directory(root).listSync(followLinks: false))
+        if (p.basename(item.path) != Library.workName) item,
+    ];
+  } on FileSystemException {
+    return const [];
+  }
+}
+
 /// Dữ liệu cả app cần, mở một lần khi khởi động.
 class AppData {
-  AppData({required this.store, required this.settings});
+  AppData({
+    required this.store,
+    required this.settings,
+    DeviceArchives? archives,
+  }) : archives = archives ?? DeviceArchives(store);
 
   static Future<AppData> open() async {
     final library = await Library.open();
     final support = await getApplicationSupportDirectory();
+    final store = LibraryStore(library);
     return AppData(
-      store: LibraryStore(library),
+      store: store,
       settings: Settings(File(p.join(support.path, 'settings.json'))),
+      archives: DeviceArchives(
+        store,
+        File(p.join(support.path, 'extracted.json')),
+      ),
     );
   }
 
   final LibraryStore store;
+  final DeviceArchives archives;
   final Settings settings;
 }
 

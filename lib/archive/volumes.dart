@@ -23,6 +23,13 @@ final _oldStyle = RegExp(r'^(.*)\.(rar|[r-z]\d{2})$', caseSensitive: false);
   return null;
 }
 
+/// Tên chung của bộ RAR nhiều phần mà [name] thuộc về, null nếu không phải RAR.
+/// Có dấu `|` để không trùng với tên một file thật.
+String? volumeSetOf(String name) => switch (_volumeOf(name)) {
+  (final set, _) => '$set|',
+  null => null,
+};
+
 /// Sắp các file đã chọn theo thứ tự phần, phần đầu tiên đứng trước.
 ///
 /// Báo lỗi nếu người dùng chọn nhiều file không thuộc cùng một bộ RAR.
@@ -36,6 +43,9 @@ List<String> orderVolumes(List<String> paths) {
   volumes.sort((a, b) => a.$2!.$2.compareTo(b.$2!.$2));
   return [for (final volume in volumes) volume.$1];
 }
+
+bool isGzipName(String path) =>
+    const {'.gz', '.tgz'}.contains(p.extension(path).toLowerCase());
 
 /// Tên bộ file nén, dùng để đặt tên thư mục kết quả.
 String archiveTitle(String path) {

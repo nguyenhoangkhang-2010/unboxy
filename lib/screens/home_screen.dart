@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../device_archives.dart';
 import '../library.dart';
 import '../library_store.dart';
 import '../ui/box_view.dart';
@@ -12,6 +14,7 @@ import '../ui/page_scaffold.dart';
 import '../ui/stage.dart';
 import '../ui/widgets.dart';
 import 'archive_screen.dart';
+import 'device_archives_screen.dart';
 import 'intro_screen.dart';
 import '../l10n.dart';
 import 'item_list.dart';
@@ -27,7 +30,7 @@ ListedItem listEntry(LibraryEntry entry) => (
   accent: entry.mainKind.color,
 );
 
-/// Trang chủ: chọn file nén và xem các mục gần đây.
+/// Trang chủ: file nén có trong máy, các mục gần đây, và nút tự chọn file.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.onShowLibrary});
 
@@ -38,7 +41,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const _recentCount = 5;
+  /// Số dòng của mỗi nhóm trước khi phải bấm "Xem tất cả".
+  static const _shown = 5;
 
   late final AppData _data = AppScope.of(context);
   // Tạo mới mỗi lần mở: màn hình cũ có thể còn đang chạy hiệu ứng đóng.
@@ -149,7 +153,20 @@ class _HomeScreenState extends State<HomeScreen> {
     await Library.clearPickedCopies();
   }
 
-  Future<void> _showArchive(List<String> paths) async {
+  /// Mở thẳng file gốc, không cần bản chép tạm.
+  Future<void> _openDevice(DeviceArchive archive) async {
+    await _showArchive(
+      archive.paths,
+      onExtractedAll: (folder) => _data.archives.markExtracted(archive, folder),
+    );
+    unawaited(_data.archives.refresh());
+    _openWaiting();
+  }
+
+  Future<void> _showArchive(
+    List<String> paths, {
+    void Function(Directory folder)? onExtractedAll,
+  }) async {
     _archiveKey = GlobalKey();
     await Navigator.push<Directory>(
       context,
@@ -158,6 +175,7 @@ class _HomeScreenState extends State<HomeScreen> {
           key: _archiveKey,
           library: _data.store.library,
           paths: paths,
+          onExtractedAll: onExtractedAll,
         ),
       ),
     );
@@ -166,23 +184,40 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _data.store,
+    listenable: Listenable.merge([_data.store, _data.archives, _data.settings]),
     builder: (context, _) => _page(context, _data.store.entries),
   );
 
   Widget _page(BuildContext context, List<LibraryEntry>? entries) {
     final text = Theme.of(context).textTheme;
     final count = entries?.length;
+    final archives = _data.archives;
+    final found = archives.items ?? const <DeviceArchive>[];
+    final asking =
+        archives.hasAccess == false &&
+        archives.supported &&
+        !_data.settings.accessDeclined;
+    // Chưa biết có quyền không, hoặc đang tìm lần đầu.
+    final searching =
+        archives.supported &&
+        archives.hasAccess != false &&
+        archives.items == null;
     return StageScaffold(
       title: appName,
       mood: _opening ? BoxMood.busy : BoxMood.closed,
-      expanded: count == 0,
-      compactInfo: count == null
-          ? const SizedBox.shrink()
-          : StageInfo(
-              main: tr(plural(count, 'item'), '$count mục'),
-              detail: tr('extracted', 'đã giải nén'),
-            ),
+      expanded: count == 0 && found.isEmpty && !asking && !searching,
+      compactInfo: switch (count) {
+        null => const SizedBox.shrink(),
+        _ when archives.items != null => StageInfo(
+          main: tr(plural(found.length, 'archive'), '${found.length} file nén'),
+          detail: tr('on this device', 'trong máy'),
+        ),
+        0 => const StageInfo(main: 'RAR, ZIP, 7z', detail: 'TAR, GZ'),
+        _ => StageInfo(
+          main: tr(plural(count, 'item'), '$count mục'),
+          detail: tr('extracted', 'đã giải nén'),
+        ),
+      },
       expandedInfo: Column(
         children: [
           Text(
@@ -205,35 +240,73 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: entries == null || entries.isEmpty
+      body: entries == null
           ? const SizedBox.shrink()
           : CustomScrollView(
               slivers: [
-                ItemList(
-                  items: [
-                    for (final entry in entries.take(_recentCount))
-                      listEntry(entry),
-                  ],
-                  onChanged: _data.store.reload,
-                  header: GroupTitle(tr('Recent', 'Gần đây')),
-                  footer: entries.length <= _recentCount
-                      ? null
-                      : Align(
-                          alignment: Alignment.centerLeft,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            child: TextButton(
-                              onPressed: widget.onShowLibrary,
-                              child: Text(
-                                tr(
-                                  'See all ${entries.length} items',
-                                  'Xem tất cả ${entries.length} mục',
-                                ),
-                              ),
+                if (asking)
+                  SliverToBoxAdapter(
+                    child: AccessCard(
+                      onAllow: archives.requestAccess,
+                      onLater: () => _data.settings.accessDeclined = true,
+                    ),
+                  ),
+                if (searching && archives.hasAccess == true)
+                  SliverToBoxAdapter(
+                    child: GroupTitle(
+                      tr('Looking for archives…', 'Đang tìm file nén…'),
+                    ),
+                  ),
+                if (found.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: GroupTitle(tr('On this device', 'Trong máy')),
+                  ),
+                  DeviceArchiveList(
+                    archives: archives,
+                    items: found.take(_shown).toList(),
+                    onOpen: _openDevice,
+                  ),
+                  if (found.length > _shown)
+                    SliverToBoxAdapter(
+                      child: _SeeAll(
+                        tr(
+                          'See all ${found.length} archives',
+                          'Xem tất cả ${found.length} file nén',
+                        ),
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => DeviceArchivesScreen(
+                              archives: archives,
+                              onOpen: _openDevice,
                             ),
                           ),
                         ),
-                ),
+                      ),
+                    ),
+                ],
+                if (entries.isNotEmpty)
+                  ItemList(
+                    items: [
+                      for (final entry in entries.take(_shown))
+                        listEntry(entry),
+                    ],
+                    onChanged: _data.store.reload,
+                    header: GroupTitle(
+                      found.isEmpty
+                          ? tr('Recent', 'Gần đây')
+                          : tr('Recently extracted', 'Vừa giải nén'),
+                    ),
+                    footer: entries.length <= _shown
+                        ? null
+                        : _SeeAll(
+                            tr(
+                              'See all ${entries.length} items',
+                              'Xem tất cả ${entries.length} mục',
+                            ),
+                            onPressed: widget.onShowLibrary,
+                          ),
+                  ),
                 SliverPadding(
                   padding: EdgeInsets.only(
                     bottom: MediaQuery.paddingOf(context).bottom + 20,
@@ -251,4 +324,20 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+}
+
+class _SeeAll extends StatelessWidget {
+  const _SeeAll(this.label, {required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: TextButton(onPressed: onPressed, child: Text(label)),
+    ),
+  );
 }
